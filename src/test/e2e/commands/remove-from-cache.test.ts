@@ -1,7 +1,6 @@
 import assert from "node:assert";
 import { LiquibaseGUITestUtils } from "../LiquibaseGUITestUtils";
 import { ContextOptions, RemoveCacheOptions } from "../../../constants";
-import { ModalDialog } from "vscode-extension-tester";
 import { DockerTestUtils } from "../../suite/DockerTestUtils";
 import chai from "chai";
 import chaiString from "chai-string";
@@ -36,8 +35,7 @@ suite("Remove any values from the recently loaded elements", () => {
    */
   teardown(async () => {
     try {
-      const modalDialog = new ModalDialog();
-      await modalDialog.close();
+      await LiquibaseGUITestUtils.closeAnyModalDialog();
     } catch (error) {
       console.error(`error while trying to close the dialog ${error}`);
     }
@@ -88,8 +86,7 @@ suite("Remove any values from the recently loaded elements", () => {
     await input.toggleAllQuickPicks(true);
     await input.confirm();
 
-    const modalDialog = new ModalDialog();
-    await modalDialog.pushButton("Delete");
+    await LiquibaseGUITestUtils.pushModalButton("Delete");
 
     const successMessage = /Successfully removed .* from the recently loaded elements./;
     assert.ok(await LiquibaseGUITestUtils.waitForCommandExecution(successMessage));

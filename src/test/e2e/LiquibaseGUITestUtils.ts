@@ -1,5 +1,6 @@
 import {
   BottomBarPanel,
+  By,
   EditorView,
   InputBox,
   ModalDialog,
@@ -54,6 +55,11 @@ export class LiquibaseGUITestUtils {
    * Indicates, if the workspace was opened once by the tests.
    */
   private static workspaceOpen: boolean = false;
+
+  /**
+   * The css selector of a VS Code modal dialog.
+   */
+  private static readonly modalDialogSelector = ".monaco-dialog-box";
 
   //#region setup tests
 
@@ -209,6 +215,10 @@ export class LiquibaseGUITestUtils {
    * @returns the workbench
    */
   static async clearNotifications(): Promise<Workbench> {
+    // an open modal dialog blocks the click on the notification center.
+    // make sure a dialog left open by a previous (failed) test can not break this test.
+    await this.closeAnyModalDialog();
+
     const center = new Workbench();
     const notification = await center.openNotificationsCenter();
     const notifications = await notification.getNotifications(NotificationType.Any);
@@ -219,6 +229,119 @@ export class LiquibaseGUITestUtils {
     await notification.close();
     return center;
   }
+
+  //#region modal dialogs
+
+  /**
+   * Checks if a modal dialog is currently opened.
+   *
+   * @returns `true`, if a modal dialog is opened
+   */
+  static async isModalDialogOpen(): Promise<boolean> {
+    const dialogs = await VSBrowser.instance.driver.findElements(By.css(this.modalDialogSelector));
+    return dialogs.length > 0;
+  }
+
+  /**
+   * Waits until a modal dialog is opened.
+   *
+   * VS Code renders modal dialogs asynchronously. `ModalDialog.pushButton` silently does nothing
+   * when the button is not rendered yet. The dialog would stay open and block every following
+   * test, so the dialog is awaited before any button is pushed.
+   *
+   * @param timeout - the maximum time to wait for the dialog
+   * @returns the opened modal dialog
+   */
+  static async waitForModalDialog(timeout: number = 10_000): Promise<ModalDialog> {
+    await VSBrowser.instance.driver.wait(
+      async () => this.isModalDialogOpen(),
+      timeout,
+      "waiting for the modal dialog to open"
+    );
+
+    return new ModalDialog();
+  }
+
+  /**
+   * Waits until no modal dialog is opened anymore.
+   *
+   * @param timeout - the maximum time to wait
+   */
+  static async waitForModalDialogToClose(timeout: number = 10_000): Promise<void> {
+    await VSBrowser.instance.driver.wait(
+      async () => !(await this.isModalDialogOpen()),
+      timeout,
+      "waiting for the modal dialog to close"
+    );
+  }
+
+  /**
+   * Waits for a modal dialog to open and pushes the button with the given title.
+   *
+   * Afterwards it waits until the dialog is closed again. This guarantees that a dialog can never
+   * be left open and block all following tests.
+   *
+   * @param buttonTitle - the title of the button that should be pushed
+   */
+  static async pushModalButton(buttonTitle: string): Promise<void> {
+    const modalDialog = await this.waitForModalDialog();
+
+    await modalDialog.pushButton(buttonTitle);
+
+    await this.waitForModalDialogToClose();
+  }
+
+  /**
+   * Closes all opened modal dialogs.
+   *
+   * An open modal dialog blocks all clicks in the workbench. If it is left open, every following
+   * test fails with an `ElementClickInterceptedError`.
+   */
+  static async closeAnyModalDialog(): Promise<void> {
+    // dialogs can be stacked, so close them until none is left (the limit avoids an endless loop)
+    for (let index = 0; index < 5; index++) {
+      if (!(await this.isModalDialogOpen())) {
+        return;
+      }
+
+      try {
+        const modalDialog = new ModalDialog();
+        await modalDialog.close();
+      } catch (error) {
+        console.error("error while closing a modal dialog", error);
+        return;
+      }
+    }
+  }
+
+  /**
+   * Cancels the currently opened input box, if there is one.
+   */
+  static async cancelOpenInputBox(): Promise<void> {
+    try {
+      const input = new InputBox();
+
+      if (await input.isDisplayed()) {
+        await input.cancel();
+      }
+    } catch (error) {
+      // there was no input box to cancel
+      console.debug("error trying to cancel any input box", error);
+    }
+  }
+
+  /**
+   * Cleans up the UI state after a test.
+   *
+   * Modal dialogs and open input boxes are closed, so that a failed test can not break any
+   * following test.
+   */
+  static async cleanupUiState(): Promise<void> {
+    await this.closeAnyModalDialog();
+    await this.cancelOpenInputBox();
+  }
+
+  //#endregion
 
   /**
    * Creates a configuration.
@@ -765,7 +888,9 @@ export class LiquibaseGUITestUtils {
         return;
       }
 
-      // if the notifications were checked and the input is no longer displayed, reopen the command
+      // The notification check opens the notification center. That moves the focus away from the
+      // quick pick, which is cancelled because it does not ignore focus changes. Therefore the
+      // command must be reopened when the input is no longer displayed.
       if (!(await input.isDisplayed())) {
         input = await this.startCommandExecution({
           command: "Cache: Remove any values from the recently loaded elements...",
@@ -776,8 +901,12 @@ export class LiquibaseGUITestUtils {
     await input.setText(RemoveCacheOptions.WHOLE_CACHE);
     await input.confirm();
 
-    const modalDialog = new ModalDialog();
-    await modalDialog.pushButton("Delete");
+    try {
+      await this.pushModalButton("Delete");
+    } finally {
+      // never leave the confirmation dialog open, it would block all following tests
+      await this.closeAnyModalDialog();
+    }
 
     await this.waitForCommandExecution("Successfully removed all recently loaded elements.");
   }

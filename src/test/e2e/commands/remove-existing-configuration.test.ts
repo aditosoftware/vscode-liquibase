@@ -1,7 +1,7 @@
 import path from "node:path";
 import fs from "node:fs";
 import assert from "node:assert";
-import { ModalDialog, TextEditor } from "vscode-extension-tester";
+import { TextEditor } from "vscode-extension-tester";
 import { LiquibaseGUITestUtils } from "../LiquibaseGUITestUtils";
 import { ContextOptions, RemoveConfigurationOptions } from "../../../constants";
 import { DockerTestUtils } from "../../suite/DockerTestUtils";
@@ -31,8 +31,7 @@ suite("Remove existing liquibase.properties from the configuration", function ()
     await DockerTestUtils.stopAndRemoveContainer();
 
     try {
-      const modalDialog = new ModalDialog();
-      await modalDialog.close();
+      await LiquibaseGUITestUtils.closeAnyModalDialog();
     } catch (error) {
       console.error(`error while trying to close the dialog ${error}`);
     }
@@ -61,8 +60,7 @@ suite("Remove existing liquibase.properties from the configuration", function ()
       await input.setText(pArgument.removeOption);
       await input.confirm();
 
-      const modalDialog = new ModalDialog();
-      await modalDialog.pushButton("Delete");
+      await LiquibaseGUITestUtils.pushModalButton("Delete");
 
       assert.ok(
         await LiquibaseGUITestUtils.waitForCommandExecution(
