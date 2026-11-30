@@ -12,9 +12,9 @@ jobs:
   build:
     strategy:
       matrix:
-        # No windows runner, because in this extension, we have a lot of tests that need docker in the WSL.
-        # Sadly, the setup-wsl (https://github.com/Vampire/setup-wsl) and the current windows runners only support WSL 1.
-        # Therefore, we can not install and start a docker container in the WSL.
+        # No windows runner. The e2e tests use a container runtime (docker on Linux,
+        # podman on Windows); this workflow only sets it up for the Linux runners.
+        # Docker inside WSL is no longer supported for the e2e tests.
 
         # Currently, no macOS runner, because during the setup of docker, this runner hangs: https://github.com/douglascamata/setup-docker-macos-action/issues/37
         os: [ ubuntu-latest ]
@@ -72,9 +72,9 @@ jobs:
       # let other jobs finish as well, maybe they can finish and there is only an error in one of the jobs
       fail-fast: false
       matrix:
-        # No windows runner, because in this extension, we have a lot of tests that need docker in the WSL.
-        # Sadly, the setup-wsl (https://github.com/Vampire/setup-wsl) and the current windows runners only support WSL 1.
-        # Therefore, we can not install and start a docker container in the WSL.
+        # No windows runner. The e2e tests use a container runtime (docker on Linux,
+        # podman on Windows); this workflow only sets it up for the Linux runners.
+        # Docker inside WSL is no longer supported for the e2e tests.
 
         # Currently, no macOS runner, because during the setup of docker, this runner hangs: https://github.com/douglascamata/setup-docker-macos-action/issues/37
         node-version: [ 20.x, 22.x ]

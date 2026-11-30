@@ -1,5 +1,4 @@
 import assert from "node:assert";
-import { ModalDialog } from "vscode-extension-tester";
 import { LiquibaseGUITestUtils } from "../LiquibaseGUITestUtils";
 import { DockerTestUtils } from "../../suite/DockerTestUtils";
 import chai from "chai";
@@ -37,8 +36,7 @@ suite("Drop-all", function () {
    */
   teardown(async () => {
     try {
-      const modalDialog = new ModalDialog();
-      await modalDialog.close();
+      await LiquibaseGUITestUtils.closeAnyModalDialog();
     } catch (error) {
       console.error(`error while trying to close the dialog ${error}`);
     }
@@ -87,8 +85,7 @@ async function executeDropAll(
 ): Promise<void> {
   await LiquibaseGUITestUtils.startCommandExecution({ command: "drop-all...", configurationName });
 
-  const modalDialog = new ModalDialog();
-  await modalDialog.pushButton(buttonPushed);
+  await LiquibaseGUITestUtils.pushModalButton(buttonPushed);
 
   assert.strictEqual(
     await LiquibaseGUITestUtils.waitForCommandExecution(

@@ -7,8 +7,9 @@ import mariadb, { type Pool } from "mariadb";
  * Creates and manages a maria docker container for tests.
  *
  * **Note:** for this tests to work, you need the following prerequisites:
- * - under Windows: you need WSL. In the WSL you need to have docker installed. You can verify it by running `wsl docker -v` in your CMD or PowerShell.
- * - under Linux and mac: you need docker installed. You can verify it by running `docker -v`
+ * - under Windows: you need podman installed and the podman machine must be running. You can verify it by running `podman -v` and `podman machine list` in your CMD or PowerShell.
+ * - under Linux and mac: you need docker installed. You can verify it by running `docker -v`.
+ * - optional under Linux: set `CONTAINER_COMMAND=podman` to use podman instead of docker (see `DEV_NOTES.md`).
  */
 export class DockerTestUtils {
   /**
@@ -32,9 +33,15 @@ export class DockerTestUtils {
   private static readonly containerNamePrefix = "vscode-liquibase-";
 
   /**
-   * Basic Docker command. This also includes the wsl prefix for windows.
+   * The command used to manage the containers.
+   *
+   * Defaults to podman under Windows (the docker installation inside WSL is no longer supported)
+   * and to docker under Linux and macOS.
+   *
+   * Can be overridden with the environment variable `CONTAINER_COMMAND`, for example
+   * `export CONTAINER_COMMAND=podman` to use podman under Linux.
    */
-  private static readonly docker = `${isWindows() ? "wsl" : ""} docker`;
+  private static readonly docker = process.env.CONTAINER_COMMAND?.trim() || (isWindows() ? "podman" : "docker");
 
   /**
    * The connection pool to the mariaDB without any database.
@@ -68,7 +75,10 @@ export class DockerTestUtils {
   }
 
   /**
-   * Starts a docker container.
+   * Starts a docker container and waits until the database inside it accepts connections.
+   *
+   * A container with the same name from a previous (failed) test run is removed first, so a
+   * leftover container can no longer break the start with a "name is already in use" error.
    *
    * You want to check the status of the container with `checkContainerStatus` afterwards.
    *
@@ -77,6 +87,9 @@ export class DockerTestUtils {
    * @returns the id of the started container
    */
   static async startContainer(containerName: string = "mariadb", exposedPort: number = 3310): Promise<string> {
+    // a leftover container of a previous run (e.g. after a failed test) would make the run fail
+    await this.removeContainerIfExists(containerName);
+
     let command: string = "";
     switch (containerName) {
       case "mariadb": {
@@ -102,19 +115,99 @@ export class DockerTestUtils {
       }
     }
 
-    return this.executeCommand(command);
+    const containerId = await this.executeCommand(command);
+
+    // the container is up, but the database inside it needs some time to accept connections.
+    // Without this wait the first query of a test suite can fail with "Pool fails to create connection".
+    await this.waitForContainerReady(containerName);
+
+    return containerId;
   }
 
   /**
    * Stops and removes the docker container.
    *
+   * A container that does not exist anymore is not an error, otherwise a failed test would be
+   * hidden behind an error of the cleanup.
+   *
    * @param containerName - Container that should be removed
    * @returns The id of the removed container
    */
   static async stopAndRemoveContainer(containerName: string = "mariadb"): Promise<string> {
-    const command = `${this.docker} container rm --force -v ${this.containerNamePrefix + containerName}`;
+    try {
+      const command = `${this.docker} container rm --force -v ${this.containerNamePrefix + containerName}`;
 
-    return this.executeCommand(command);
+      return await this.executeCommand(command);
+    } catch (error) {
+      // the container may already be removed - this must not fail the cleanup
+      console.warn(`Could not remove the container ${containerName}: ${error}`);
+      return "";
+    }
+  }
+
+  /**
+   * Removes a container with the given name, if it exists.
+   *
+   * @param containerName - the name of the container that should be removed
+   */
+  private static async removeContainerIfExists(containerName: string): Promise<void> {
+    try {
+      await this.executeCommand(`${this.docker} container rm --force -v ${this.containerNamePrefix + containerName}`);
+    } catch {
+      // there was no leftover container to remove
+    }
+  }
+
+  /**
+   * Waits until the database inside the container accepts connections.
+   *
+   * @param containerName - the name of the container
+   */
+  private static async waitForContainerReady(containerName: string): Promise<void> {
+    const fullContainerName = this.containerNamePrefix + containerName;
+    let readinessCommand: string;
+
+    switch (containerName) {
+      case "mariadb": {
+        // use TCP (127.0.0.1), because the temporary initialization server of the image
+        // is only available via socket and would report ready too early
+        readinessCommand = `${this.docker} exec -e MYSQL_PWD=${this.password} ${fullContainerName} mariadb -h 127.0.0.1 -u${this.username} -e "SELECT 1;" ${this.dbName}`;
+        break;
+      }
+
+      case "postgres": {
+        readinessCommand = `${this.docker} exec -e PGPASSWORD=${this.password} ${fullContainerName} psql -h 127.0.0.1 -U ${this.username} -d ${this.dbName} -c "SELECT 1;"`;
+        break;
+      }
+
+      default: {
+        return;
+      }
+    }
+
+    // use a wall-clock deadline instead of a number of attempts, because every exec itself takes
+    // some time (especially with podman on Windows). Otherwise the wait could exceed the mocha
+    // timeout of the surrounding setup hook.
+    const readinessTimeout = 45_000;
+    const deadline = Date.now() + readinessTimeout;
+    let lastError: unknown;
+
+    while (Date.now() < deadline) {
+      try {
+        await this.executeCommand(readinessCommand);
+        return;
+      } catch (error) {
+        lastError = error;
+
+        if (Date.now() < deadline) {
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+        }
+      }
+    }
+
+    throw new Error(`The container ${fullContainerName} did not become ready within ${readinessTimeout} ms`, {
+      cause: lastError,
+    });
   }
 
   /**
