@@ -18,7 +18,7 @@ jobs:
 
         # Currently, no macOS runner, because during the setup of docker, this runner hangs: https://github.com/douglascamata/setup-docker-macos-action/issues/37
         os: [ ubuntu-latest ]
-        node-version: [ 20.x, 22.x ]
+        node-version: [ 24.x, 26.x ]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7.0.1
@@ -77,7 +77,7 @@ jobs:
         # Docker inside WSL is no longer supported for the e2e tests.
 
         # Currently, no macOS runner, because during the setup of docker, this runner hangs: https://github.com/douglascamata/setup-docker-macos-action/issues/37
-        node-version: [ 20.x, 22.x ]
+        node-version: [ 24.x, 26.x ]
         os: [ ubuntu-latest ]
     runs-on: ${{ matrix.os }}
     env:
@@ -154,7 +154,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: 22.x
+          node-version: 24.x
 
       - name: Restore cached node_modules
         id: restore-node-modules
@@ -164,9 +164,9 @@ jobs:
             node_modules
             webview-ui/build
             webview-ui/node_modules
-          key: node_modules-ubuntu-latest-node-22.x-${{ hashFiles('package-lock.json') }}
+          key: node_modules-ubuntu-latest-node-24.x-${{ hashFiles('package-lock.json') }}
           restore-keys: |
-            node_modules-ubuntu-latest-node-22.x
+            node_modules-ubuntu-latest-node-24.x
       # only trust the cache when the primary key matched exactly; on a
       # fallback match the cached install may be stale, and if the restore
       # failed entirely (e.g. "Egress is over the account limit") there is
@@ -214,7 +214,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: 22.x
+          node-version: 24.x
 
       - name: Install dependencies (root)
         run: npm ci --ignore-scripts
